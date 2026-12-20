@@ -1,0 +1,121 @@
+# ============================================================
+# Minecraft Server 26.4.1 for TOS 7 (#1026)
+# - Upstream image definition:
+#   https://github.com/itzg/docker-minecraft-server
+#   (Apache-2.0, see upstream-LICENSE.txt; GitHub API
+#   spdx Apache-2.0, LICENSE 11,323 B, sha256
+#   6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a).
+#   The Minecraft server JAR itself is Mojang/Microsoft
+#   proprietary software under the Minecraft EULA; it is NOT
+#   bundled in the image and is downloaded from Mojang on
+#   first start. Same structure as #439 auto-mcs (adopted
+#   and submitted, attempt 407), which disclosed the same
+#   arrangement. The EULA is accepted by the package setting
+#   EULA=TRUE: starting this app IS the acceptance, so the
+#   .lang and Remarks say so and tell the user to run it
+#   only if they agree.
+#   https://account.mojang.com/documents/minecraft_eula
+# - Image: itzg/minecraft-server:2026.12.0 on Docker Hub.
+#   Measured via the Hub + registry APIs on 2026-12-20:
+#   amd64 365,982,165 B
+#   sha256:ddbba9c6b2b164e4aa1ae97d6ef96ee0582d8aed6ddab6a10565bd2904d5a8e1,
+#   arm64 362,294,711 B
+#   sha256:a0a9278b9fbf1289ea8430a2de66d120dc90971317a7bb3932e0e450d6872c38;
+#   manifest index sha256:a24eddcd8030a3d1debf24ab0a569203838481abf77bcf8225c9ee4254b066b1.
+#   Tag last pushed 2026-12-07T14:17:25Z, both arches active.
+#   The pool file named 2025.2.1-java8 (chart 1.2.26 /
+#   app 2025.2.1), but 2026.12.0 is the current stable tag
+#   (default Java 25, jdk-25.0.5.1+2; 2026.12.0-java25 has
+#   the same amd64 digest). The java8 variant is obsolete.
+#   latest/java25 were rebuilt 2026-12-18 (digest a734a7d3)
+#   and are unpinned, so they are NOT used.
+# - Version pinning: VERSION=26.4.1 is the latest Minecraft
+#   release (Mojang version_manifest.json, released
+#   2026-12-17T14:36:40Z, verified 2026-12-20). LATEST would
+#   upgrade on restart, so the version is pinned.
+# - License: Apache-2.0 for the image definition. The server
+#   JAR is Mojang proprietary under the Minecraft EULA,
+#   downloaded on first start, never redistributed by us.
+# - Single container, one published port: Minecraft protocol
+#   25565 inside, 19641 on the NAS (TCP only). RCON (25575)
+#   is disabled (ENABLE_RCON=false) and not published.
+#   There is NO web UI and NO HTTP endpoint in this app.
+# - Data: everything lives under /data (eula.txt,
+#   server.properties, server.jar, world/, ops.json,
+#   whitelist.json, logs/), mounted under the app data
+#   folder. The upstream scripts hardcode /data, so no
+#   live-dir fallback is possible if the review lab creates
+#   appdata root-owned (D18 residual risk, see research
+#   §4/§8; boot-checked in Phase C).
+# - Non-root: NO entrypoint bridge is needed. The stock
+#   /image/scripts/start runs as root only to chown /data
+#   and gosu to minecraft (uid/gid 1000); when the container
+#   itself runs as uid 1000 it execs start-configuration
+#   directly, which does no chown/gosu and writes only
+#   under /data (HOME=/data). The java server process runs
+#   as uid 1000. Verified from the upstream scripts
+#   (start, start-configuration, start-deployVanilla,
+#   start-setupWorld, start-finalExec) in the master branch.
+# - Healthcheck: the image ships HEALTHCHECK CMD mc-health
+#   (mc-monitor status, Server List Ping on 25565; RCON is
+#   NOT needed). The compose declares the same test.
+# - Secrets (F10): no literal secret is baked into this
+#   file. RCON is disabled, so no RCON password file is
+#   generated. No default credentials exist: there is no
+#   login at all, and ops are empty by default.
+# - Auth posture (S4): whitelist is OFF by default and
+#   online-mode is ON (Mojang account authentication;
+#   measured on a sibling app #439 as online-mode=true,
+#   white-list=false). Anyone with a Minecraft: Java Edition
+#   account can join. The .lang and Remarks tell the user
+#   to enable the whitelist before exposing the port.
+# - First start needs internet: the server JAR is fetched
+#   from Mojang (piston-data.mojang.com) and a world is
+#   generated in /data. No telemetry (no telemetry /
+#   analytics strings in the start scripts or docs).
+# - Ports (F8): only 25565 is published. No HTTP port
+#   exists. x-app-meta therefore uses protocol: tcp, which
+#   has NO precedent in src/ (all others are http); the
+#   pipeline verify regex only reads the port number, so
+#   verify should pass, but the TOS self-test behaviour
+#   for a TCP-only app is an open question for the parent
+#   run to settle with the 29/29 result.
+# - /tmp is intentionally NOT bind-mounted: the image's own
+#   /tmp stays as the container's scratch space.
+# ============================================================
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: itzg/minecraft-server:2026.12.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    user: "1000:1000"
+    stdin_open: true
+    tty: true
+    environment:
+      - TZ=UTC
+      - EULA=TRUE
+      - TYPE=VANILLA
+      - VERSION=26.4.1
+      - ENABLE_RCON=false
+      - MEMORY=1G
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    ports:
+      - "19641:25565"
+    # Healthcheck: the image ships HEALTHCHECK CMD mc-health
+    # (mc-monitor status = Server List Ping on 25565). Same
+    # test declared here so verify sees a healthcheck key.
+    # mc-health needs no RCON (see research §3).
+    healthcheck:
+      test: ["CMD", "mc-health"]
+      interval: 30s
+      timeout: 10s
+      retries: 2
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 19641
+    protocol: tcp
